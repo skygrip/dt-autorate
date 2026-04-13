@@ -1,0 +1,51 @@
+[project]
+name = "vlm-stuff"
+version = "0.1.0"
+description = "AutoRate - Darktable Quality Assessment Integration"
+readme = "README.md"
+requires-python = ">=3.12, <3.13"
+dependencies = [
+    "torch>=2.4.0",
+    "torchvision>=0.19.0",
+    "pyiqa>=0.1.0",
+    "pillow>=10.0.0",
+    "imagehash>=4.3.2",
+    "tox>=4.52.1",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cuda" }
+torchvision = { index = "pytorch-cuda" }
+
+[tool.uv]
+managed = true
+
+[tool.tox]
+legacy_conf = """
+[tox]
+envlist = py312
+isolated_build = True
+
+[testenv]
+description = Run AI Rater automated verification suite
+deps =
+    torch
+    torchvision
+    pyiqa
+    pillow
+    imagehash
+    -e .
+install_command = python -m pip install {opts} {packages} --extra-index-url https://download.pytorch.org/whl/cu124
+commands =
+    python tests/test_rater.py
+"""
+
+[tool.pylint."MESSAGES CONTROL"]
+disable = [
+    "f-string-without-interpolation",
+]

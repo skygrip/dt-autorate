@@ -1,0 +1,28 @@
+# Python environment and cache
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# Test automation (Tox)
+.tox/
+.pytest_cache/
+
+# Results and generated reports
+*.json
+*.png
+!pyproject.toml
+
+# Log files
+*.log
+pip-log.txt
+
+# OS-specific files
+.DS_Store
+Thumbs.db
+
+tests/
