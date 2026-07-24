@@ -1,5 +1,5 @@
 [project]
-name = "vlm-stuff"
+name = "dt-autorate"
 version = "0.1.0"
 description = "AutoRate - Darktable Quality Assessment Integration"
 readme = "README.md"

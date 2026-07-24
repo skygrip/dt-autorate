@@ -59,7 +59,7 @@ else
 end
 
 -- Register Preferences
-dt.preferences.register(MODULE_NAME, "project_root", "string", "Project Root Directory", "Full path to the VLM_Stuff folder", "C:\\Users\\Glen\\Build\\VLM_Stuff")
+dt.preferences.register(MODULE_NAME, "project_root", "string", "Project Root Directory", "Full path to the dt-autorate project folder", "")
 dt.preferences.register(MODULE_NAME, "balance", "float", "Model Balance", "Weight between LIQE and TOPIQ-IAA", 0.6, 0.0, 1.0, 0.0, 1.0)
 dt.preferences.register(MODULE_NAME, "save_to_desc", "bool", "Save to Description", "Append scores and hashes to image description", false)
 dt.preferences.register(MODULE_NAME, "auto_consolidate", "bool", "Mark lower-quality duplicates", "Mark all but the highest-scored duplicate yellow", false)
@@ -247,7 +247,7 @@ local function run_ai_rater()
         img.rating = tonumber(data.rating)
         AI_DATA[img.id] = { score = tonumber(data.score), phash = data.phash, dhash = data.dhash }
         if save_to_desc == true then
-          local ai_tag = string.format("[AI Score: %.2f | pHash: %s | dHash: %s]", tonumber(data.score), data.phash, data.dhash)
+          local ai_tag = string.format("[AutoRate Score: %.2f | TOPIQ_IAA: %s | LIQE: %s]", tonumber(data.score), data.topiq_iaa, data.liqe_score)
           local current_desc = img.description or ""
           
           if not string.find(current_desc, "[AI Score:", 1, true) then

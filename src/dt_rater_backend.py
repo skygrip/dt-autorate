@@ -13,6 +13,7 @@ autocasting and asynchronous data loading.
 import argparse
 import json
 import math
+import multiprocessing
 import os
 import sys
 import warnings
@@ -42,8 +43,8 @@ from torchvision import transforms
 # 'min' and 'max' represent the observed real-world bounds of the raw scores.
 # 'mid' and 'stretch' control the sigmoid-based contrast enhancement of the final rating.
 CALIBRATION_GATE = {
-    "liqe":  {"min": 0.1,  "max": 0.93, "mid": 0.5, "stretch": 6.0},
-    "topiq": {"min": 0.30, "max": 0.56, "mid": 0.5, "stretch": 6.0}
+    "liqe":  {"min": 0.1,  "max": 0.99, "mid": 0.5, "stretch": 4.0},
+    "topiq": {"min": 0.30, "max": 0.53, "mid": 0.5, "stretch": 4.0}
 }
 
 
@@ -184,7 +185,7 @@ def main():
     parser.add_argument("--out_json", required=True, help="Destination path for curation results")
     parser.add_argument("-r", "--recursive", action="store_true", help="Search subdirectories recursively")
     parser.add_argument("--balance", type=float, default=0.6, help="Ratio between Technical (1.0) and Artistic (0.0) merit")
-    parser.add_argument("--workers", type=int, default=4, help="Parallel image loading threads")
+    parser.add_argument("--workers", type=int, default=0, help="Parallel image loading threads (0 for single-threaded)")
     args = parser.parse_args()
 
     # Manual validation for mutually exclusive inputs
@@ -231,8 +232,16 @@ def main():
         print("No valid images found for assessment", file=sys.stderr)
         return
 
+    # Detect if running in a "frozen" environment
+    is_frozen = getattr(sys, "frozen", False)
+    
     # Select the optimal computation device for tensor math
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    
+    # Enforce single-threaded CPU execution (Issue Fix: 1 worker intention)
+    torch.set_num_threads(1)
+
+    # Determine input sources based on provided arguments
     
     # System initialization summary
     # Assessment logic pins to 1200px for consistency
@@ -241,7 +250,7 @@ def main():
     print(f"\n--- AutoRate System ---", file=sys.stderr)
     print(f" * Input:   {len(img_paths)} images found", file=sys.stderr)
     print(f" * Target:  {resize_dim}px (Pinned Baseline)", file=sys.stderr)
-    print(f" * Threads: {num_workers} Workers", file=sys.stderr)
+    print(f" * Threads: {num_workers} Workers {'(Single-threaded mode)' if num_workers == 0 else ''}", file=sys.stderr)
     print(f" * Balance: {args.balance * 100:.0f}% LIQE / {(1.0 - args.balance) * 100:.0f}% TOPIQ_IAA", file=sys.stderr)
     print(f" * Engine:  PyIQA (liqe + topiq_iaa)\n", file=sys.stderr)
 
@@ -323,15 +332,19 @@ def main():
                 }
 
                 results[os.path.basename(path)]["raw_liqe"] = round(raw_l, 4)
-                results[os.path.basename(path)]["raw_topiq"] = round(raw_t, 4)
+                results[os.path.basename(path)]["raw_topiq_iaa"] = round(raw_t, 4)
 
     # Calculate statistics for the Executive Summary
     total_images = len(results)
     avg_score = sum(r["score"] for r in results.values()) / total_images if total_images > 0 else 0
-
+    min_score = min(r["score"] for r in results.values()) if total_images > 0 else 0
+    max_score = max(r["score"] for r in results.values()) if total_images > 0 else 0
+    
     print("\n" + "="*50, file=sys.stderr)
     print(f"AutoRate Summary:", file=sys.stderr)
     print(f" * Processed:    {total_images} images", file=sys.stderr)
+    print(f" * Min Quality:  {min_score:.2f}", file=sys.stderr)
+    print(f" * Max Quality:  {max_score:.2f}", file=sys.stderr)
     print(f" * Mean Quality: {avg_score:.2f}", file=sys.stderr)
     print("="*50 + "\n", file=sys.stderr)
 
@@ -345,4 +358,5 @@ def main():
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     main()

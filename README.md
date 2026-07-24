@@ -63,16 +63,15 @@ Write-Host "`nIntegration complete. Please restart Darktable to see the 'AutoRat
 
 #### Option B: Manual Installation (Recommended for script_manager)
 1.  Copy `lua/autorate.lua` into your Darktable `lua/` directory:
-    `C:\Users\Glen\AppData\Local\darktable\lua\autorate.lua`
+    `%LOCALAPPDATA%\darktable\lua\autorate.lua` (or `~/.config/darktable/lua/autorate.lua` on Linux/macOS)
 2.  Add the following line to your `luarc` file:
     ```lua
     require "autorate"
     ```
 3.  Restart Darktable. 
-4.  **Important**: Open Darktable Preferences -> Lua Options and ensure the **Project Root Directory** points to your `VLM_Stuff` folder (e.g., `C:\Users\Glen\Build\VLM_Stuff`). This is necessary so the script can find your `.venv` and Python backend.
+4.  **Important**: Open Darktable Preferences -> Lua Options and ensure the **Project Root Directory** points to your `dt-autorate` folder (e.g., `C:\path\to\dt-autorate`). This is necessary so the script can find your `.venv` and Python backend.
 
-
-3.  Restart Darktable. You will see an "AI Evaluation" panel in the lighttable view.
+5.  You will see an "AI Evaluation" / "AutoRate" panel in the lighttable view.
 
 ## Usage
 
@@ -98,6 +97,30 @@ The project includes a tox-ready test suite. To run all verification tests:
 ```bash
 uvx tox
 ```
+
+## Packaging (Standalone EXE)
+
+If you want to run the rater as a standalone executable (e.g., to use it on a machine without Python installed), you can package it using PyInstaller.
+
+> [!IMPORTANT]
+> The resulting executable will be **massive** (over 1GB) because it bundles the entire PyTorch runtime and CUDA libraries. On the first run, it will still download approximately 200MB of model weights to your local AppData folder.
+
+### 1. Install PyInstaller
+Ensure you have PyInstaller in your development environment:
+```bash
+uv add --dev pyinstaller
+```
+
+### 2. Build the Executable
+Run the following command from the project root:
+```bash
+uv run pyinstaller --onefile --name dt_rater_backend --collect-all pyiqa --collect-all imagehash src/dt_rater_backend.py
+```
+
+### 3. Usage
+The executable will be generated in the `dist/` directory. 
+- You can move `dist/dt_rater_backend.exe` to your project root.
+- To use it with Darktable, you would need to adjust the `lua/autorate.lua` script to point to the EXE instead of the Python venv (or simply use it as a CLI tool).
 
 ## Troubleshooting
 

@@ -45,9 +45,9 @@ def generate_visual_report(data: Dict[str, Any], output_image: str):
         star_ratings = [d['rating'] for d in data.values()]
     else:
         # If we only have raw scores
-        overall_scores = [(d.get('raw_liqe', 0) + d.get('raw_topiq', d.get('raw_musiq', 0))) / 2 for d in data.values()]
+        overall_scores = [(d.get('raw_liqe', 0) + d.get('raw_topiq_iaa', d.get('raw_musiq', 0))) / 2 for d in data.values()]
         tech_scores = [d.get('raw_liqe', 0) for d in data.values()]
-        topiq_scores = [d.get('raw_topiq', d.get('raw_musiq', 0)) for d in data.values()]
+        topiq_scores = [d.get('raw_topiq_iaa', d.get('raw_musiq', 0)) for d in data.values()]
         star_ratings = [0] * len(data)
 
     total_images = len(data)
@@ -58,8 +58,8 @@ def generate_visual_report(data: Dict[str, Any], output_image: str):
 
     # Calculate raw overall for comparison
     raw_liqe = [d.get('raw_liqe', 0) for d in data.values()]
-    raw_topiq = [d.get('raw_topiq', d.get('raw_musiq', 0)) for d in data.values()]
-    raw_overall = [(l + t) / 2 for l, t in zip(raw_liqe, raw_topiq)]
+    raw_topiq_iaa = [d.get('raw_topiq_iaa', d.get('raw_musiq', 0)) for d in data.values()]
+    raw_overall = [(l + t) / 2 for l, t in zip(raw_liqe, raw_topiq_iaa)]
     
     # helper to get index from calib_XXX.jpg
     def get_idx(fn):
@@ -108,7 +108,7 @@ def generate_visual_report(data: Dict[str, Any], output_image: str):
     # 5. Calibration Curve (Raw -> Adjusted)
     if 'raw_liqe' in first_item:
         axes[1, 1].scatter(raw_liqe, tech_scores, alpha=0.5, label='LIQE', color='#3498db')
-        axes[1, 1].scatter(raw_topiq, topiq_scores, alpha=0.3, label='TOPIQ', color='#e67e22')
+        axes[1, 1].scatter(raw_topiq_iaa, topiq_scores, alpha=0.3, label='TOPIQ', color='#e67e22')
         axes[1, 1].set_title("Calibration Curve (Transfer Function)", fontsize=14)
         axes[1, 1].set_xlabel("Raw Input (0-1)")
         axes[1, 1].set_ylabel("Adjusted Output (0-1)")
@@ -152,7 +152,7 @@ def print_terminal_report(data):
     keys = next(iter(data.values())).keys()
     
     print("\n" + "="*60)
-    print(f"       AI IMAGE RATER SUMMARY")
+    print(f"       AutoRate SUMMARY")
     print("="*60)
     print(f" Total Images: {total}")
     
@@ -169,9 +169,9 @@ def print_terminal_report(data):
             print(f"  {i} Stars: {count:3d} | {bar}")
     else:
         avg_liqe = sum(d['raw_liqe'] for d in data.values()) / total
-        avg_topiq = sum(d.get('raw_topiq', d.get('raw_musiq', 0)) for d in data.values()) / total
-        print(f" Avg Raw LIQE:  {avg_liqe:.4f}")
-        print(f" Avg Raw TOPIQ: {avg_topiq:.4f}")
+        avg_topiq_iaa = sum(d.get('raw_topiq_iaa', d.get('raw_musiq', 0)) for d in data.values()) / total
+        print(f" Avg Raw LIQE:      {avg_liqe:.4f}")
+        print(f" Avg Raw TOPIQ_IAA: {avg_topiq_iaa:.4f}")
     
     print("="*60 + "\n")
 
@@ -194,16 +194,16 @@ def main():
 
     # Check for raw scores to provide calibration suggestions
     first_item = next(iter(data.values()))
-    if "raw_liqe" in first_item and ("raw_topiq" in first_item or "raw_musiq" in first_item):
+    if "raw_liqe" in first_item and ("raw_topiq_iaa" in first_item or "raw_musiq" in first_item):
         print("\n--- LEVELING CALIBRATION ANALYSIS ---")
         raw_liqe = [v["raw_liqe"] for v in data.values() if "raw_liqe" in v]
-        raw_topiq = [v.get("raw_topiq", v.get("raw_musiq")) for v in data.values() if ("raw_topiq" in v or "raw_musiq" in v)]
+        raw_topiq_iaa = [v.get("raw_topiq_iaa", v.get("raw_musiq")) for v in data.values() if ("raw_topiq_iaa" in v or "raw_musiq" in v)]
         
         l_low, l_high, l_mid, l_stretch = calculate_calibration(raw_liqe)
-        t_low, t_high, t_mid, t_stretch = calculate_calibration(raw_topiq)
+        t_low, t_high, t_mid, t_stretch = calculate_calibration(raw_topiq_iaa)
         
-        print(f"Suggested LIQE:  Min={l_low}, Max={l_high}, Mid={l_mid}, Stretch={l_stretch}")
-        print(f"Suggested TOPIQ: Min={t_low}, Max={t_high}, Mid={t_mid}, Stretch={t_stretch}")
+        print(f"Suggested LIQE:      Min={l_low}, Max={l_high}, Mid={l_mid}, Stretch={l_stretch}")
+        print(f"Suggested TOPIQ_IAA: Min={t_low}, Max={t_high}, Mid={t_mid}, Stretch={t_stretch}")
         print("--------------------------------------")
 
     print_terminal_report(data)
