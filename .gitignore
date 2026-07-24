@@ -26,6 +26,4 @@ pip-log.txt
 Thumbs.db
 
 # Test data
-tests/fixtures_large/
-!tests/test_rater.py
-!tests/fixtures/
+!tests/
