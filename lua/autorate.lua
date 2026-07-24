@@ -215,20 +215,19 @@ local function run_ai_rater()
 
   local venv_py, backend_script = get_project_paths()
   local balance = dt.preferences.read(MODULE_NAME, "balance", "float")
-  local cmd = string.format("\"%s\" \"%s\" --json \"%s\" --out_json \"%s\" --balance %.2f --workers 4", venv_py, backend_script, results_json, results_json, balance)
+  local cmd = string.format("\"%s\" \"%s\" --json \"%s\" --out_json \"%s\" --balance %.2f --workers 0", venv_py, backend_script, results_json, results_json, balance)
   
   dt.print("AutoRate: Background analysis in progress...")
   
-  -- Use a more robust execution pattern for Windows
-  local final_cmd = (dt.configuration.running_os == "windows") and ("\"" .. cmd .. "\"") or cmd
-  local success = os.execute(final_cmd)
+  local res1 = os.execute(cmd)
+  local success = (res1 == true or res1 == 0)
   
   if not success then
     dt.print_error("AutoRate: Backend failed. Check Project Root.")
     return
   end
   
-    local res_f = io.open(results_json, "r")
+  local res_f = io.open(results_json, "r")
   if res_f then
     local content = res_f:read("*all")
     res_f:close()
@@ -250,7 +249,7 @@ local function run_ai_rater()
           local ai_tag = string.format("[AutoRate Score: %.2f | TOPIQ_IAA: %s | LIQE: %s]", tonumber(data.score), data.topiq_iaa, data.liqe_score)
           local current_desc = img.description or ""
           
-          if not string.find(current_desc, "[AI Score:", 1, true) then
+          if not string.find(current_desc, "[AutoRate Score:", 1, true) then
             if current_desc ~= "" then
               img.description = ai_tag .. " | " .. current_desc
             else

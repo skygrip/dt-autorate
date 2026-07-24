@@ -167,6 +167,23 @@ def draw_progress_bar(current, total, bar_length=40):
             print(line, file=sys.stderr, flush=True)
 
 
+def get_device():
+    """
+    Selects the optimal computation device for tensor math.
+    
+    Performs a runtime sanity check on CUDA to ensure kernels can execute.
+    Falls back to CPU if PyTorch CUDA capability mismatch occurs.
+    """
+    if torch.cuda.is_available():
+        try:
+            t = torch.zeros(1, device="cuda")
+            del t
+            return torch.device("cuda")
+        except Exception as e:
+            print(f"[!] Warning: CUDA available but failed execution test ({e}). Falling back to CPU.", file=sys.stderr)
+    return torch.device("cpu")
+
+
 def main():
     """
     Coordinates the batch inference pipeline.
@@ -226,22 +243,24 @@ def main():
                 img_paths = raw_data
         except Exception as e:
             print(f"Error reading JSON input: {e}", file=sys.stderr)
+            with open(output_path, 'w', encoding='utf-8') as out_f:
+                json.dump({}, out_f)
             return
 
     if not img_paths:
         print("No valid images found for assessment", file=sys.stderr)
+        with open(output_path, 'w', encoding='utf-8') as out_f:
+            json.dump({}, out_f)
         return
 
     # Detect if running in a "frozen" environment
     is_frozen = getattr(sys, "frozen", False)
     
     # Select the optimal computation device for tensor math
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device()
     
     # Enforce single-threaded CPU execution (Issue Fix: 1 worker intention)
     torch.set_num_threads(1)
-
-    # Determine input sources based on provided arguments
     
     # System initialization summary
     # Assessment logic pins to 1200px for consistency
@@ -250,6 +269,7 @@ def main():
     print(f"\n--- AutoRate System ---", file=sys.stderr)
     print(f" * Input:   {len(img_paths)} images found", file=sys.stderr)
     print(f" * Target:  {resize_dim}px (Pinned Baseline)", file=sys.stderr)
+    print(f" * Device:  {device.type.upper()}", file=sys.stderr)
     print(f" * Threads: {num_workers} Workers {'(Single-threaded mode)' if num_workers == 0 else ''}", file=sys.stderr)
     print(f" * Balance: {args.balance * 100:.0f}% LIQE / {(1.0 - args.balance) * 100:.0f}% TOPIQ_IAA", file=sys.stderr)
     print(f" * Engine:  PyIQA (liqe + topiq_iaa)\n", file=sys.stderr)
@@ -264,12 +284,31 @@ def main():
             model_liqe.eval()
             model_topiq_iaa.eval()
         
-        # Clear CUDA memory to ensure max headroom for the inference batch
-        torch.cuda.empty_cache()
+        # Clear CUDA memory if device is CUDA
+        if device.type == 'cuda':
+            torch.cuda.empty_cache()
         print("Models initialized successfully. Entering inference loop.\n", file=sys.stderr)
     except Exception as e:
-        print(f"[!] Failed to load quality models: {e}", file=sys.stderr)
-        return
+        if device.type == 'cuda':
+            print(f"[!] CUDA initialization failed ({e}). Falling back to CPU...", file=sys.stderr)
+            device = torch.device('cpu')
+            try:
+                with suppress_stdout_stderr():
+                    model_liqe = pyiqa.create_metric('liqe', device=device)
+                    model_topiq_iaa = pyiqa.create_metric('topiq_iaa', device=device)
+                    model_liqe.eval()
+                    model_topiq_iaa.eval()
+                print("Models initialized successfully on CPU fallback.\n", file=sys.stderr)
+            except Exception as e_cpu:
+                print(f"[!] Failed to load quality models on CPU: {e_cpu}", file=sys.stderr)
+                with open(output_path, 'w', encoding='utf-8') as out_f:
+                    json.dump({}, out_f)
+                return
+        else:
+            print(f"[!] Failed to load quality models: {e}", file=sys.stderr)
+            with open(output_path, 'w', encoding='utf-8') as out_f:
+                json.dump({}, out_f)
+            return
 
     # Force batch size to 1 to support mixed aspect ratios in the same feed
     dataset = SimpleBatchDataset(img_paths, target_size=resize_dim)
@@ -293,14 +332,16 @@ def main():
             if not mask.any():
                 continue
 
-            # Transfer valid batch tensors to the GPU asynchronously
-            imgs_gpu = imgs[mask].to(device, non_blocking=True)
+            # Transfer valid batch tensors to the target device
+            imgs_gpu = imgs[mask].to(device, non_blocking=(device.type == 'cuda'))
 
-            # Perform inference using mixed precision to maximize bandwidth
-            with torch.amp.autocast(device_type=device.type, enabled=(device.type == 'cuda')):
-                # LIQE evaluates subjective technical and world quality
+            # Perform inference
+            if device.type == 'cuda':
+                with torch.amp.autocast(device_type='cuda', enabled=True):
+                    raw_liqe = model_liqe(imgs_gpu)
+                    raw_topiq_iaa = model_topiq_iaa(imgs_gpu)
+            else:
                 raw_liqe = model_liqe(imgs_gpu)
-                # TOPIQ_IAA scores evaluate artistic composition
                 raw_topiq_iaa = model_topiq_iaa(imgs_gpu)
 
             # Flatten output scores and map them to their respective filenames

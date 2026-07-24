@@ -3,19 +3,20 @@ name = "dt-autorate"
 version = "0.1.0"
 description = "AutoRate - Darktable Quality Assessment Integration"
 readme = "README.md"
-requires-python = ">=3.12, <3.13"
+requires-python = ">=3.13, <3.14"
 dependencies = [
-    "torch>=2.4.0",
-    "torchvision>=0.19.0",
+    "torch>=2.5.0",
+    "torchvision>=0.20.0",
     "pyiqa>=0.1.0",
     "pillow>=10.0.0",
     "imagehash>=4.3.2",
     "tox>=4.52.1",
+    "pytest>=8.0.0",
 ]
 
 [[tool.uv.index]]
 name = "pytorch-cuda"
-url = "https://download.pytorch.org/whl/cu124"
+url = "https://download.pytorch.org/whl/cu128"
 explicit = true
 
 [tool.uv.sources]
@@ -28,7 +29,7 @@ managed = true
 [tool.tox]
 legacy_conf = """
 [tox]
-envlist = py312
+envlist = py313
 isolated_build = True
 
 [testenv]
@@ -39,8 +40,9 @@ deps =
     pyiqa
     pillow
     imagehash
+    pytest
     -e .
-install_command = python -m pip install {opts} {packages} --extra-index-url https://download.pytorch.org/whl/cu124
+install_command = python -m pip install {opts} {packages} --extra-index-url https://download.pytorch.org/whl/cu128
 commands =
     python tests/test_rater.py
 """

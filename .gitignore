@@ -25,4 +25,7 @@ pip-log.txt
 .DS_Store
 Thumbs.db
 
-tests/
+# Test data
+tests/fixtures_large/
+!tests/test_rater.py
+!tests/fixtures/

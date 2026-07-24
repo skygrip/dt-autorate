@@ -73,9 +73,8 @@ def generate_visual_report(data: Dict[str, Any], output_image: str):
     axes[0, 0].hist(raw_overall, bins=15, color='#95a5a6', edgecolor='black', alpha=0.7)
     axes[0, 0].set_title("RAW Score Distribution (Uncalibrated)", fontsize=14)
     axes[0, 0].set_xlabel("Raw Score (0.0 - 1.0)")
-    axes[0, 0].set_ylabel("Frequency")
-    axes[0, 0].set_xlim(0, 1)
-    axes[0, 0].axvline(sum(raw_overall)/len(raw_overall), color='red', linestyle='dashed')
+    mean_raw = (sum(raw_overall) / len(raw_overall)) if raw_overall else 0.0
+    axes[0, 0].axvline(mean_raw, color='red', linestyle='dashed')
 
     # 2. ADJUSTED Overall Score Histogram
     axes[0, 1].hist(overall_scores, bins=15, color='#3498db', edgecolor='black', alpha=0.7)
