@@ -97,7 +97,7 @@ end
 local function get_timestamp(img)
   local dt_str = img.exif_datetime_taken
   if not dt_str or dt_str == "" then return 0 end
-  local y, m, d, hh, mm, ss = dt_str:match("(%d+):(%d+):(%d+) (%d+):(%d+):(%d+)")
+  local y, m, d, hh, mm, ss = dt_str:match("(%d+)[%:-](%d+)[%:-](%d+)[T ](%d+):(%d+):(%d+)")
   if not y then return 0 end
   return os.time({year=y, month=m, day=d, hour=hh, min=mm, sec=ss})
 end
@@ -152,7 +152,11 @@ local function consolidate_bursts(selection)
   
   for _, g in ipairs(groups) do
     if #g.imgs > 1 then
-      table.sort(g.imgs, function(a, b) return (AI_DATA[a.id].score or 0) > (AI_DATA[b.id].score or 0) end)
+      table.sort(g.imgs, function(a, b)
+        local sa = (AI_DATA[a.id] and AI_DATA[a.id].score) or 0
+        local sb = (AI_DATA[b.id] and AI_DATA[b.id].score) or 0
+        return sa > sb
+      end)
       for i=2, #g.imgs do
         g.imgs[i].yellow = true 
         count = count + 1
@@ -249,7 +253,9 @@ local function run_ai_rater()
           local ai_tag = string.format("[AutoRate Score: %.2f | TOPIQ_IAA: %s | LIQE: %s]", tonumber(data.score), data.topiq_iaa, data.liqe_score)
           local current_desc = img.description or ""
           
-          if not string.find(current_desc, "[AutoRate Score:", 1, true) then
+          if string.find(current_desc, "%%[AutoRate Score:.-%%]") then
+            img.description = string.gsub(current_desc, "%%[AutoRate Score:.-%%]", ai_tag, 1)
+          else
             if current_desc ~= "" then
               img.description = ai_tag .. " | " .. current_desc
             else
@@ -269,6 +275,30 @@ local function run_ai_rater()
 end
 
 -- UI
+local saved_bal = dt.preferences.read(MODULE_NAME, "balance", "float") or 0.6
+local bal_sel = 3
+if saved_bal <= 0.05 then bal_sel = 1
+elseif saved_bal <= 0.35 then bal_sel = 2
+elseif saved_bal <= 0.65 then bal_sel = 3
+elseif saved_bal <= 0.85 then bal_sel = 4
+else bal_sel = 5 end
+
+local saved_dist = dt.preferences.read(MODULE_NAME, "dist_threshold", "integer") or 14
+local dist_sel = 3
+if saved_dist <= 2 then dist_sel = 1
+elseif saved_dist <= 8 then dist_sel = 2
+elseif saved_dist <= 14 then dist_sel = 3
+elseif saved_dist <= 20 then dist_sel = 4
+else dist_sel = 5 end
+
+local saved_time = dt.preferences.read(MODULE_NAME, "time_window", "integer") or 300
+local time_sel = 4
+if saved_time > 18000 then time_sel = 1
+elseif saved_time <= 10 then time_sel = 2
+elseif saved_time <= 60 then time_sel = 3
+elseif saved_time <= 300 then time_sel = 4
+else time_sel = 5 end
+
 local rater_button = dt.new_widget("button"){ label = "Rate Selected (AutoRate)", clicked_callback = function() run_ai_rater() end }
 local save_desc_check = dt.new_widget("check_button"){ label = "Save scores to Description", value = dt.preferences.read(MODULE_NAME, "save_to_desc", "bool"), clicked_callback = function(self) dt.preferences.write(MODULE_NAME, "save_to_desc", "bool", self.value) end }
 local auto_mark_check = dt.new_widget("check_button"){
@@ -281,7 +311,7 @@ local balance_combo = dt.new_widget("combobox"){
   label = "Model Balance",
   tooltip = "Bias toward Technical Merit (LIQE) vs. Artistic Composition (TOPIQ-IAA)",
   "Pure TOPIQ-IAA", "Lean TOPIQ-IAA (0.3)", "60/40 (Balanced)", "Lean LIQE (0.7)", "Pure LIQE",
-  selected = 3,
+  selected = bal_sel,
   changed_callback = function(self)
     local vals = {0, 0.3, 0.6, 0.7, 1}
     dt.preferences.write(MODULE_NAME, "balance", "float", vals[self.selected])
@@ -291,7 +321,7 @@ local sensitivity_combo = dt.new_widget("combobox"){
   label = "Duplicate Sensitivity",
   tooltip = "How identical photos must be to be grouped (bits in Hamming Distance)",
   "Very Strict (2 bits)", "Strict (8 bits)", "Balanced (14 bits)", "Aggressive (20 bits)", "Very Aggressive (26 bits)",
-  selected = 3,
+  selected = dist_sel,
   changed_callback = function(self)
     local vals = {2, 8, 14, 20, 26}
     dt.preferences.write(MODULE_NAME, "dist_threshold", "integer", vals[self.selected])
@@ -301,7 +331,7 @@ local time_combo = dt.new_widget("combobox"){
   label = "Duplicate Time Window",
   tooltip = "Consider photos as duplicates only if taken within this time of each other",
   "Disabled (Any Time)", "10 Seconds", "1 Minute", "5 Minutes", "30 Minutes",
-  selected = 4,
+  selected = time_sel,
   changed_callback = function(self)
     local vals = {9999999, 10, 60, 300, 1800}
     dt.preferences.write(MODULE_NAME, "time_window", "integer", vals[self.selected])

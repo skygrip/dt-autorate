@@ -62,6 +62,7 @@ class SimpleBatchDataset(Dataset):
         """
         self.img_paths = img_paths
         self.target_size = target_size
+        self.to_tensor = transforms.ToTensor()
 
     def __len__(self):
         """
@@ -90,14 +91,14 @@ class SimpleBatchDataset(Dataset):
                 # Aspect-preserving resize (No letterboxing)
                 if max_dim != self.target_size:
                     scale = self.target_size / max_dim
-                    new_w, new_h = int(w * scale), int(h * scale)
+                    new_w, new_h = max(1, int(w * scale)), max(1, int(h * scale))
                     img_rgb = img_rgb.resize((new_w, new_h), Image.Resampling.LANCZOS)
                 
                 # Calculate hashes while in memory (Fixes Issue 4)
                 phash = str(imagehash.phash(img_rgb))
                 dhash = str(imagehash.dhash(img_rgb))
 
-                tensor = transforms.ToTensor()(img_rgb)
+                tensor = self.to_tensor(img_rgb)
             return tensor, path, phash, dhash, False
         except Exception as e:
             # Return failure metadata to allow the batch loop to skip this entry
@@ -361,19 +362,22 @@ def main():
                 w_avg = (l_score * args.balance) + (t_score * (1.0 - args.balance))
                 w_avg_rounded = round(w_avg, 2)
 
-                # Store metadata using the filename as a unique key for the Lua mapper
-                results[os.path.basename(path)] = {
+                # Store metadata using filename (or path if collision occurs) as unique key
+                res_key = os.path.basename(path)
+                if res_key in results:
+                    res_key = path
+
+                results[res_key] = {
                     "full_path": path,
                     "phash": phash,
                     "dhash": dhash,
                     "liqe_score": round(l_score, 4),
                     "topiq_iaa": round(t_score, 4),
                     "score": w_avg_rounded,
-                    "rating": calculate_stars(w_avg_rounded)
+                    "rating": calculate_stars(w_avg_rounded),
+                    "raw_liqe": round(raw_l, 4),
+                    "raw_topiq_iaa": round(raw_t, 4)
                 }
-
-                results[os.path.basename(path)]["raw_liqe"] = round(raw_l, 4)
-                results[os.path.basename(path)]["raw_topiq_iaa"] = round(raw_t, 4)
 
     # Calculate statistics for the Executive Summary
     total_images = len(results)
