@@ -34,14 +34,14 @@ class TestScoreConversion(unittest.TestCase):
     """Unit tests for calibration curves and star conversion logic."""
 
     def test_calculate_stars(self):
-        """Test star rating threshold cutoffs."""
+        """Test strict 1-5 star rating threshold cutoffs."""
         self.assertEqual(calculate_stars(0.85), 5)
         self.assertEqual(calculate_stars(0.78), 5)
         self.assertEqual(calculate_stars(0.65), 4)
         self.assertEqual(calculate_stars(0.45), 3)
         self.assertEqual(calculate_stars(0.25), 2)
         self.assertEqual(calculate_stars(0.10), 1)
-        self.assertEqual(calculate_stars(0.05), 0)
+        self.assertEqual(calculate_stars(0.05), 1)  # Strictly >= 1 star
 
     def test_leveled_sigmoid_bounds(self):
         """Test sigmoid leveling function behavior at boundaries."""
@@ -156,7 +156,7 @@ class TestBackendIntegration(unittest.TestCase):
                 self.assertIn("rating", record)
                 self.assertIn("phash", record)
                 self.assertIn("dhash", record)
-                self.assertGreaterEqual(record["rating"], 0)
+                self.assertGreaterEqual(record["rating"], 1)
                 self.assertLessEqual(record["rating"], 5)
 
 

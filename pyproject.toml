@@ -1,9 +1,13 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "dt-autorate"
 version = "0.1.0"
 description = "AutoRate - Darktable Quality Assessment Integration"
 readme = "README.md"
-requires-python = ">=3.13, <3.14"
+requires-python = ">=3.12, <3.14"
 dependencies = [
     "torch>=2.5.0",
     "torchvision>=0.20.0",

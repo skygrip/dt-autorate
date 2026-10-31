@@ -5,10 +5,20 @@
 
 local dt = require "darktable"
 local du = require "lib/dtutils"
+
+-- Ensure local script and lib directories are included in Lua package.path
+local script_dir = debug.getinfo(1).source:sub(2):match("(.*[/\\])") or "./"
+if not package.path:find(script_dir, 1, true) then
+  package.path = script_dir .. "?.lua;" .. script_dir .. "lib/?.lua;" .. script_dir .. "../?.lua;" .. package.path
+end
+
 local json = require "lib/json"
 
 local MODULE_NAME = "autorate"
 du.check_min_api_version("7.0.0", MODULE_NAME)
+
+-- Seed random number generator to avoid session ID collisions
+math.randomseed(os.time())
 
 local script_data = {}
 script_data.metadata = {
@@ -33,8 +43,8 @@ local function get_project_paths()
   local root = dt.preferences.read(MODULE_NAME, "project_root", "string")
   if root == "" or root == nil then
      -- Fallback to a relative path from the script itself if preference is missing
-     local script_dir = debug.getinfo(1).source:sub(2):match("(.*[/\\])") or "./"
-     root = script_dir .. ".."
+     local s_dir = debug.getinfo(1).source:sub(2):match("(.*[/\\])") or "./"
+     root = s_dir .. ".."
   end
   
   local venv_path, script_path
@@ -63,14 +73,18 @@ dt.preferences.register(MODULE_NAME, "project_root", "string", "Project Root Dir
 dt.preferences.register(MODULE_NAME, "balance", "float", "Model Balance", "Weight between LIQE and TOPIQ-IAA", 0.6, 0.0, 1.0, 0.0, 1.0)
 dt.preferences.register(MODULE_NAME, "save_to_desc", "bool", "Save to Description", "Append scores and hashes to image description", false)
 dt.preferences.register(MODULE_NAME, "auto_consolidate", "bool", "Mark lower-quality duplicates", "Mark all but the highest-scored duplicate yellow", false)
-dt.preferences.register(MODULE_NAME, "dist_threshold", "integer", "Duplicate Sensitivity", "Hamming distance threshold for duplicates", 10, 0, 64, 0, 64)
+dt.preferences.register(MODULE_NAME, "dist_threshold", "integer", "Duplicate Sensitivity", "Hamming distance threshold for duplicates", 14, 0, 64, 0, 64)
 dt.preferences.register(MODULE_NAME, "time_window", "integer", "Duplicate Grouping Window", "Time in seconds to consider grouping identical shots", 300, 0, 1000000, 0, 1000000)
 
 -- UI: Register info field in "Image Information" panel
 dt.gui.libs.metadata_view.register_info("Quality Evaluation", function(image)
   local data = AI_DATA[image.id]
   if data then
-    return string.format("Score: %.2f", data.score or 0)
+    if data.liqe and data.topiq then
+      return string.format("Score: %.2f (LIQE: %.2f | TOPIQ: %.2f)", data.score or 0, data.liqe, data.topiq)
+    else
+      return string.format("Score: %.2f", data.score or 0)
+    end
   end
   return "Not evaluated"
 end)
@@ -106,11 +120,15 @@ local function consolidate_bursts(selection)
   local selection = selection or dt.gui.selection()
   if #selection == 0 then return end
   
-  table.sort(selection, function(a, b) return get_timestamp(a) < get_timestamp(b) end)
+  table.sort(selection, function(a, b)
+    local ta, tb = get_timestamp(a), get_timestamp(b)
+    if ta == tb then return a.id < b.id end
+    return ta < tb
+  end)
 
   local groups = {}
   local count = 0
-  local DIST_THRESHOLD = dt.preferences.read(MODULE_NAME, "dist_threshold", "integer") or 10
+  local DIST_THRESHOLD = dt.preferences.read(MODULE_NAME, "dist_threshold", "integer") or 14
   local TIME_WINDOW = dt.preferences.read(MODULE_NAME, "time_window", "integer") or 300
 
   for _, img in ipairs(selection) do
@@ -138,6 +156,9 @@ local function consolidate_bursts(selection)
           table.remove(groups, i)
           table.insert(g.imgs, img)
           g.last_time = img_time
+          -- Chain hashes to the newest frame in the burst to handle panning drift
+          g.phash = data.phash
+          g.dhash = data.dhash
           table.insert(groups, g)
           joined = true
           break
@@ -196,11 +217,28 @@ local function run_ai_rater()
   local mk_cmd = (dt.configuration.running_os == "windows") and "mkdir " or "mkdir -p "
   os.execute(mk_cmd .. "\"" .. os_session_dir .. "\"")
 
+  local function cleanup_session()
+    if os_session_dir and os_session_dir ~= "" then
+      local rm_cmd = (dt.configuration.running_os == "windows") and "rd /s /q " or "rm -rf "
+      os.execute(rm_cmd .. "\"" .. os_session_dir .. "\"")
+    end
+    if job and job.valid then
+      job.percent = 1
+      job.valid = false
+    end
+  end
+
   local exporter = get_exporter()
   local img_map = {}
   local results_json = session_dir .. "/results.json"
 
   local f = io.open(results_json, "w")
+  if not f then
+    dt.print_error("AutoRate: Failed to create session results file.")
+    cleanup_session()
+    return
+  end
+
   f:write("[\n")
   for i, img in ipairs(images_to_rate) do
     if not job.valid then break end
@@ -215,11 +253,18 @@ local function run_ai_rater()
   f:write("]")
   f:close()
 
-  if not job.valid then return end
+  if not job.valid then
+    cleanup_session()
+    return
+  end
 
   local venv_py, backend_script = get_project_paths()
   local balance = dt.preferences.read(MODULE_NAME, "balance", "float")
   local cmd = string.format("\"%s\" \"%s\" --json \"%s\" --out_json \"%s\" --balance %.2f --workers 0", venv_py, backend_script, results_json, results_json, balance)
+  -- Windows cmd.exe /c strips outer quotes when multiple quoted arguments are present; wrap in extra outer quotes
+  if dt.configuration.running_os == "windows" then
+    cmd = '"' .. cmd .. '"'
+  end
   
   dt.print("AutoRate: Background analysis in progress...")
   
@@ -228,6 +273,7 @@ local function run_ai_rater()
   
   if not success then
     dt.print_error("AutoRate: Backend failed. Check Project Root.")
+    cleanup_session()
     return
   end
   
@@ -241,6 +287,7 @@ local function run_ai_rater()
     local status, results = pcall(json.decode, content)
     if not status then
       dt.print_error("AutoRate: Failed to parse results JSON: " .. tostring(results))
+      cleanup_session()
       return
     end
 
@@ -248,13 +295,20 @@ local function run_ai_rater()
       local img = img_map[filename]
       if img then
         img.rating = tonumber(data.rating)
-        AI_DATA[img.id] = { score = tonumber(data.score), phash = data.phash, dhash = data.dhash }
+        AI_DATA[img.id] = {
+          score = tonumber(data.score),
+          liqe = tonumber(data.liqe_score),
+          topiq = tonumber(data.topiq_iaa),
+          phash = data.phash,
+          dhash = data.dhash
+        }
         if save_to_desc == true then
-          local ai_tag = string.format("[AutoRate Score: %.2f | TOPIQ_IAA: %s | LIQE: %s]", tonumber(data.score), data.topiq_iaa, data.liqe_score)
+          local ai_tag = string.format("[AutoRate Score: %.2f | TOPIQ_IAA: %s | LIQE: %s]", tonumber(data.score), tostring(data.topiq_iaa), tostring(data.liqe_score))
           local current_desc = img.description or ""
+          local pattern = "%[AutoRate Score:.-%]"
           
-          if string.find(current_desc, "%%[AutoRate Score:.-%%]") then
-            img.description = string.gsub(current_desc, "%%[AutoRate Score:.-%%]", ai_tag, 1)
+          if string.find(current_desc, pattern) then
+            img.description = string.gsub(current_desc, pattern, ai_tag, 1)
           else
             if current_desc ~= "" then
               img.description = ai_tag .. " | " .. current_desc
@@ -269,9 +323,7 @@ local function run_ai_rater()
     dt.print("AutoRate: Evaluation complete.")
   end
 
-  os.execute((dt.configuration.running_os == "windows" and "rd /s /q " or "rm -rf ") .. "\"" .. os_session_dir .. "\"")
-  job.percent = 1
-  job.valid = false
+  cleanup_session()
 end
 
 -- UI

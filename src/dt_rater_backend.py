@@ -94,9 +94,10 @@ class SimpleBatchDataset(Dataset):
                     new_w, new_h = max(1, int(w * scale)), max(1, int(h * scale))
                     img_rgb = img_rgb.resize((new_w, new_h), Image.Resampling.LANCZOS)
                 
-                # Calculate hashes while in memory (Fixes Issue 4)
-                phash = str(imagehash.phash(img_rgb))
-                dhash = str(imagehash.dhash(img_rgb))
+                # Calculate hashes while in memory (using 64x64 thumbnail to avoid redundant downscales)
+                thumb = img_rgb.resize((64, 64), Image.Resampling.BILINEAR)
+                phash = str(imagehash.phash(thumb))
+                dhash = str(imagehash.dhash(thumb))
 
                 tensor = self.to_tensor(img_rgb)
             return tensor, path, phash, dhash, False
@@ -137,14 +138,17 @@ def leveled_sigmoid(score, min_b, max_b, mid, stretch):
 
 def calculate_stars(score):
     """
-    Converts a normalized 0.0-1.0 score into a 0-5 star rating.
+    Converts a normalized 0.0-1.0 score into a strict 1-5 star rating.
+    
+    Guarantees every evaluated photo receives at least 1 star so that
+    poorly rated images are clearly distinguished from unrated photos
+    (0 stars) in Darktable.
     """
     if score >= 0.78: return 5
     if score >= 0.65: return 4
     if score >= 0.45: return 3
     if score >= 0.25: return 2
-    if score >= 0.10: return 1
-    return 0
+    return 1
 
 
 def draw_progress_bar(current, total, bar_length=40):
@@ -260,8 +264,11 @@ def main():
     # Select the optimal computation device for tensor math
     device = get_device()
     
-    # Enforce single-threaded CPU execution (Issue Fix: 1 worker intention)
-    torch.set_num_threads(1)
+    # Configure CPU thread utilization
+    if device.type == 'cpu':
+        torch.set_num_threads(max(1, (os.cpu_count() or 4) - 1))
+    else:
+        torch.set_num_threads(1)
     
     # System initialization summary
     # Assessment logic pins to 1200px for consistency
@@ -323,7 +330,7 @@ def main():
     results = {}
     num_batches = len(loader)
 
-    with torch.no_grad():
+    with torch.inference_mode():
         for b_idx, (imgs, paths, p_hashes, d_hashes, errors) in enumerate(loader):
             # Display live-updating progress bar
             draw_progress_bar(b_idx + 1, num_batches)

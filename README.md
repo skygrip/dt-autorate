@@ -11,7 +11,7 @@ This project provides a quality assessment bridge for Darktable. It uses deep le
 
 ## Prerequisites
 
-*   **Python 3.12**: Required for the backend.
+*   **Python 3.12 or 3.13**: Required for the backend.
 *   **uv**: Recommended for managing dependencies.
 *   **Darktable**: The primary host application.
 *   **ExifTool**: Required if you need to manipulate metadata.
@@ -42,8 +42,13 @@ if (-not (Test-Path $LuaScript)) {
     exit 1
 }
 
-$LuarcFile = Join-Path ([Environment]::GetFolderPath("UserProfile")) "AppData\Local\darktable\luarc"
-$RequireLine = 'require "autorate"'
+# Format path for Lua (using forward slashes to avoid escape issues)
+$AbsoluteLuaPath = (Get-Item $LuaScript).FullName.Replace("\", "/")
+$RequireLine = "dofile ""$AbsoluteLuaPath"""
+
+# Locate Darktable config
+$DarktableConfigDir = Join-Path $env:LOCALAPPDATA "darktable"
+$LuarcFile = Join-Path $DarktableConfigDir "luarc"
 
 if (Test-Path $LuarcFile) {
     $Content = Get-Content $LuarcFile

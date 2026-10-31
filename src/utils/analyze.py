@@ -41,13 +41,13 @@ def generate_visual_report(data: Dict[str, Any], output_image: str):
     if has_processed:
         overall_scores = [d['score'] for d in data.values()]
         tech_scores = [d['liqe_score'] for d in data.values()]
-        topiq_scores = [d.get('topiq_iaa', d.get('musiq_ava', 0)) for d in data.values()]
+        topiq_scores = [d['topiq_iaa'] for d in data.values()]
         star_ratings = [d['rating'] for d in data.values()]
     else:
         # If we only have raw scores
-        overall_scores = [(d.get('raw_liqe', 0) + d.get('raw_topiq_iaa', d.get('raw_musiq', 0))) / 2 for d in data.values()]
+        overall_scores = [(d.get('raw_liqe', 0) + d.get('raw_topiq_iaa', 0)) / 2 for d in data.values()]
         tech_scores = [d.get('raw_liqe', 0) for d in data.values()]
-        topiq_scores = [d.get('raw_topiq_iaa', d.get('raw_musiq', 0)) for d in data.values()]
+        topiq_scores = [d.get('raw_topiq_iaa', 0) for d in data.values()]
         star_ratings = [0] * len(data)
 
     total_images = len(data)
@@ -58,16 +58,22 @@ def generate_visual_report(data: Dict[str, Any], output_image: str):
 
     # Calculate raw overall for comparison
     raw_liqe = [d.get('raw_liqe', 0) for d in data.values()]
-    raw_topiq_iaa = [d.get('raw_topiq_iaa', d.get('raw_musiq', 0)) for d in data.values()]
+    raw_topiq_iaa = [d.get('raw_topiq_iaa', 0) for d in data.values()]
     raw_overall = [(l + t) / 2 for l, t in zip(raw_liqe, raw_topiq_iaa)]
     
     # helper to get index from calib_XXX.jpg
     def get_idx(fn):
-        try: return int(''.join(filter(str.isdigit, fn)))
-        except: return 0
+        digits = ''.join(filter(str.isdigit, fn))
+        return int(digits) if digits else 0
+
+    is_calib_set = any('calib' in fn.lower() for fn in data.keys())
     indices = [get_idx(fn) for fn in data.keys()]
-    sorted_pairs = sorted(zip(indices, overall_scores))
-    s_idx, s_scores = zip(*sorted_pairs)
+    if is_calib_set and len(set(indices)) == len(indices) and len(indices) > 1:
+        sorted_pairs = sorted(zip(indices, overall_scores))
+        s_idx, s_scores = zip(*sorted_pairs)
+    else:
+        s_idx = list(range(1, len(overall_scores) + 1))
+        s_scores = overall_scores
 
     # 1. RAW Overall Score Histogram
     axes[0, 0].hist(raw_overall, bins=15, color='#95a5a6', edgecolor='black', alpha=0.7)
@@ -119,15 +125,17 @@ def generate_visual_report(data: Dict[str, Any], output_image: str):
 
     # 6. SENSITIVITY TEST: Score vs File Index
     axes[1, 2].plot(s_idx, s_scores, marker='o', linestyle='-', color='#d35400', alpha=0.6)
-    axes[1, 2].set_title("Sensitivity Test (Score vs Index)", fontsize=14)
-    axes[1, 2].set_xlabel("Image Index (Increasing Degradation)")
+    axes[1, 2].set_title("Sensitivity Test (Score vs Index)" if is_calib_set else "Score Progression", fontsize=14)
+    axes[1, 2].set_xlabel("Image Index (Increasing Degradation)" if is_calib_set else "Image Index")
     axes[1, 2].set_ylabel("Final Adjusted Score (0-1)")
     axes[1, 2].set_ylim(0, 1)
-    # Add spans to show the degradation zones
-    axes[1, 2].axvspan(0, 50, color='green', alpha=0.1, label='Clean')
-    axes[1, 2].axvspan(50, 70, color='orange', alpha=0.1, label='Noisy')
-    axes[1, 2].axvspan(70, 90, color='red', alpha=0.1, label='Blurry')
-    axes[1, 2].axvspan(90, 100, color='black', alpha=0.1, label='Artifacts')
+    if is_calib_set:
+        # Add spans to show the degradation zones for calibration sets
+        axes[1, 2].axvspan(0, 50, color='green', alpha=0.1, label='Clean')
+        axes[1, 2].axvspan(50, 70, color='orange', alpha=0.1, label='Noisy')
+        axes[1, 2].axvspan(70, 90, color='red', alpha=0.1, label='Blurry')
+        axes[1, 2].axvspan(90, 100, color='black', alpha=0.1, label='Artifacts')
+        axes[1, 2].legend()
 
     # 7. Boxplot of Metric Distributions (Adjusted)
     axes[2, 0].boxplot([overall_scores, tech_scores, topiq_scores], tick_labels=['Overall', 'LIQE', 'TOPIQ'], patch_artist=True)
@@ -168,7 +176,7 @@ def print_terminal_report(data):
             print(f"  {i} Stars: {count:3d} | {bar}")
     else:
         avg_liqe = sum(d['raw_liqe'] for d in data.values()) / total
-        avg_topiq_iaa = sum(d.get('raw_topiq_iaa', d.get('raw_musiq', 0)) for d in data.values()) / total
+        avg_topiq_iaa = sum(d['raw_topiq_iaa'] for d in data.values()) / total
         print(f" Avg Raw LIQE:      {avg_liqe:.4f}")
         print(f" Avg Raw TOPIQ_IAA: {avg_topiq_iaa:.4f}")
     
@@ -193,10 +201,10 @@ def main():
 
     # Check for raw scores to provide calibration suggestions
     first_item = next(iter(data.values()))
-    if "raw_liqe" in first_item and ("raw_topiq_iaa" in first_item or "raw_musiq" in first_item):
+    if "raw_liqe" in first_item and "raw_topiq_iaa" in first_item:
         print("\n--- LEVELING CALIBRATION ANALYSIS ---")
         raw_liqe = [v["raw_liqe"] for v in data.values() if "raw_liqe" in v]
-        raw_topiq_iaa = [v.get("raw_topiq_iaa", v.get("raw_musiq")) for v in data.values() if ("raw_topiq_iaa" in v or "raw_musiq" in v)]
+        raw_topiq_iaa = [v["raw_topiq_iaa"] for v in data.values() if "raw_topiq_iaa" in v]
         
         l_low, l_high, l_mid, l_stretch = calculate_calibration(raw_liqe)
         t_low, t_high, t_mid, t_stretch = calculate_calibration(raw_topiq_iaa)
